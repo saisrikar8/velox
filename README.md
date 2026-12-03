@@ -281,3 +281,124 @@ you can override the `NUM_THREADS` environment variable by doing:
 ```shell
 $ docker-compose run -e NUM_THREADS=<NUM_THREADS_TO_USE> --rm ubuntu-cpp
 ```
+
+
+## Merge join constant-column experiment
+
+These experiment branches compare two fixes for
+[Velox #20772](https://github.com/facebookincubator/velox/issues/20772).
+When every key match fails an outer join's filter, the join must emit NULLs
+for the other side. Writing these NULLs directly into a constant-encoded
+output column throws `setNull not supported on ConstantVector`.
+
+* `experiment/mergejoin-flat` materializes an affected constant column with
+  `BaseVector::ensureWritable` before inserting its first NULL.
+* `experiment/mergejoin-dictionary` wraps the constant in a dictionary with
+  zero-filled indices and its own null bitmap before inserting its first NULL.
+
+The tests and benchmark are identical on both branches. Only the changes in
+`velox/exec/MergeJoin.cpp` differ.
+
+### Correctness testing
+
+Both implementations passed the complete **62-test MergeJoinTest suite** in
+Debug builds. Both also passed these two regression tests in Release builds:
+
+* `MergeJoinTest.filterMissOnConstantColumn` checks that flat and constant
+  payloads produce the same NULL result when a left join's filter rejects a
+  key match. It fails on the original implementation.
+* `MergeJoinTest.filterMissOnConstantPayload` covers left, right, and full
+  joins, mixed accepted/rejected matches, integer and 256-byte string payloads,
+  and reusing the input vectors without modifying their null state.
+
+After installing dependencies using the instructions above, configure and
+build each branch in its own build directory. For example, with dependencies
+installed under `deps-install` on macOS:
+
+```shell
+INSTALL_PREFIX="$PWD/deps-install" VELOX_DEPENDENCY_SOURCE=AUTO \
+  cmake -S . -B build-release \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DVELOX_BUILD_TESTING=ON \
+    -DVELOX_ENABLE_BENCHMARKS=ON \
+    -DVELOX_ENABLE_GEO=OFF \
+    -Dfolly_SOURCE=SYSTEM \
+    -DGTest_SOURCE=BUNDLED \
+    -Dfmt_DIR="$PWD/deps-install/lib/cmake/fmt"
+cmake --build build-release --parallel 4 --target \
+  velox_exec_test_MergeJoinTest velox_merge_join_nulls_benchmark
+
+# Focused regression tests.
+./build-release/velox/exec/tests/velox_exec_test_MergeJoinTest \
+  '--gtest_filter=MergeJoinTest.filterMissOnConstant*'
+
+# Complete merge-join suite.
+./build-release/velox/exec/tests/velox_exec_test_MergeJoinTest
+
+# Benchmark: CSV on stdout, diagnostics on stderr.
+./build-release/velox/exec/benchmarks/velox_merge_join_nulls_benchmark \
+  > benchmark.csv 2> benchmark.stderr
+```
+
+Use `-DCMAKE_BUILD_TYPE=Debug` and a separate build directory for the Debug
+suite. If the dependencies are installed elsewhere, adjust the prefix and fmt
+paths accordingly. Geospatial support is disabled because this experiment
+does not exercise it.
+
+### Benchmark method
+
+Measurements were collected on macOS arm64 using Apple Clang 17, with Release
+optimization (`-O3 -DNDEBUG`), on December 3, 2026.
+
+Each query processes 65,536 rows in an in-memory, one-to-one filtered left
+merge join using one driver. The 48 cases combine:
+
+* Configured input/output batch rows: 1,024 and 16,384.
+* Rejected-match percentages: 0%, 1%, 50%, and 100%.
+* Payloads: INT64, 8-byte strings, and 256-byte strings.
+* Input payload encoding: flat or constant.
+
+Input generation and plan construction are outside the timed region. The
+consumer decodes and reads every output payload without copying the output
+into a flat result vector. Timings include query execution, output consumption,
+and cleanup. Every run checks the output row count, NULL count, and payload
+checksum.
+
+There are four rounds, alternating execution order (flat/dictionary,
+dictionary/flat, flat/dictionary, dictionary/flat). Each case has one warm-up
+and seven timed samples per round: **28 samples per case per implementation**,
+or **2,688 timed samples overall**. Compilation was complete before collecting
+these measurements.
+
+Memory is the maximum `retainedSize()` of one output payload vector observed
+while consuming results. It excludes decoder temporaries and query-wide
+allocations, so it is not a peak-query-memory measurement.
+
+### Results
+
+Representative medians for 1,024-row batches and 50% rejected matches:
+
+| Payload | Flat runtime | Dictionary runtime | Flat retained output | Dictionary retained output |
+|---|---:|---:|---:|---:|
+| INT64 | 8.85 ms | 8.86 ms | 12.1 KiB | 6.1 KiB |
+| 8-byte string | 8.88 ms | 8.91 ms | 24.1 KiB | 6.1 KiB |
+| 256-byte string | 9.80 ms | 8.90 ms | 408.0 KiB | 6.3 KiB |
+
+Across the six constant-input, 256-byte-string cases with at least some
+rejected matches, the geometric mean dictionary/flat runtime ratio was
+0.9139, corresponding to about **8.6% lower runtime**. Numeric and short-string
+runtimes were essentially tied: the corresponding ratios were 1.0067 and
+0.9922. Flat-input controls had an aggregate ratio of 1.0131, so differences
+near one percent should not be interpreted as a reliable improvement.
+
+The dictionary implementation is the preferred candidate for these tested
+workloads because it substantially reduces retained output memory and improves
+long-string runtime without a clear runtime penalty for the smaller payloads.
+These results do not establish behavior under I/O, spilling, join fanout,
+multiple payload columns, or multithreaded scaling.
+
+The [full 48-case summary](velox/exec/benchmarks/results/merge_join_nulls/summary.csv),
+[measurement metadata](velox/exec/benchmarks/results/merge_join_nulls/metadata.json),
+and [all eight raw sample files](velox/exec/benchmarks/results/merge_join_nulls/)
+are included for inspection. The revisions in the metadata identify the code
+used for measurement, before this documentation was added.
