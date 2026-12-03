@@ -22,6 +22,7 @@
 #include "velox/exec/tests/utils/PlanBuilder.h"
 #include "velox/exec/tests/utils/TaskMonitor.h"
 #include "velox/functions/prestosql/registration/RegistrationFunctions.h"
+#include "velox/parse/TypeResolver.h"
 #include "velox/vector/DecodedVector.h"
 #include "velox/vector/tests/utils/VectorTestBase.h"
 
@@ -30,7 +31,7 @@ using namespace facebook::velox::exec;
 using namespace facebook::velox::exec::test;
 
 namespace {
-class JoinBenchmark : public test::VectorTestBase {
+class JoinBenchmark : public facebook::velox::test::VectorTestBase {
  public:
   JoinBenchmark(vector_size_t batchSize, int rejectPercent, int stringLength,
                 bool constant) {
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
   memory::MemoryManager::initialize({});
   functions::prestosql::registerAllScalarFunctions();
+  parse::registerTypeResolver();
   std::cout << "batch_rows,reject_pct,string_bytes,constant,repeat,ms,retained_output_bytes\n";
   for (auto batchSize : {1024, 16384}) {
     for (auto rejectPercent : {0, 1, 50, 100}) {
