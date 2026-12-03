@@ -1,0 +1,50 @@
+{
+  "compiler": "Apple clang version 17.0.0 (clang-1700.0.13.5)\nTarget: arm64-apple-darwin27.2.0\nThread model: posix",
+  "flat_commit": "512fecc94142210bd1517191f634b41b09e2d788",
+  "dictionary_commit": "4591b4e12a9b0cc67280a6f3d74f8b8c50b245ad",
+  "build": "Release",
+  "rows_per_query": 65536,
+  "batch_rows": [
+    1024,
+    16384
+  ],
+  "rejected_percent": [
+    0,
+    1,
+    50,
+    100
+  ],
+  "payloads": [
+    "int64",
+    "string8",
+    "string256"
+  ],
+  "input_encodings": [
+    "flat",
+    "constant"
+  ],
+  "warmups_per_case": 1,
+  "samples_per_case_per_run": 7,
+  "consumption": "Decode and read every payload without copying the output batch",
+  "memory_metric": "Maximum retainedSize() of one output payload vector; not peak query memory",
+  "rounds": 4,
+  "total_timed_samples_per_variant": 1344,
+  "compiler_flags": "-O3 -DNDEBUG",
+  "flat_input_control_runtime_ratio": 1.0130627688422982,
+  "findings": {
+    "recommendation": "dictionary for the tested workload",
+    "long_string_geometric_mean_speedup_percent": 8.61,
+    "numeric_and_short_strings": "Essentially tied at the observed level of control variation",
+    "representative_case": {
+      "batch_rows": 1024,
+      "reject_percent": 50,
+      "long_string_bytes": 256,
+      "flat_ms": 9.797295,
+      "dictionary_ms": 8.902895,
+      "flat_retained_output_bytes": 417760,
+      "dictionary_retained_output_bytes": 6496
+    },
+    "scope": "In-memory one-to-one filtered left joins, one measured payload column, one driver. Excludes I/O, spilling, join fanout, and multithreaded scaling. Retained output bytes exclude decoder temporaries and peak query memory.",
+    "validation": "Both variants passed 62 Debug merge-join tests, 2 Release regression tests, and all 2688 timed-query result checks across the two variants."
+  }
+}
