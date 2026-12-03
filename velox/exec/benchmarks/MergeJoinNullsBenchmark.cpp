@@ -63,6 +63,7 @@ class JoinBenchmark : public facebook::velox::test::VectorTestBase {
                            "score < 5", {"lk", "payload"}, core::JoinType::kLeft)
                 .planNode();
     batchSize_ = batchSize;
+    expectedChecksum_ = stringLength == 0 ? 42 : stringLength;
     expectedNulls_ = 0;
     for (int row = 0; row < kTotalRows; ++row) {
       expectedNulls_ += row % 100 < rejectPercent;
@@ -102,7 +103,7 @@ class JoinBenchmark : public facebook::velox::test::VectorTestBase {
     TaskMonitor::waitForCompletion(*cursor->task());
     VELOX_CHECK_EQ(rows, 65536);
     VELOX_CHECK_EQ(nulls, expectedNulls_);
-    checksum_ = checksum;
+    VELOX_CHECK_EQ(checksum, (65536 - expectedNulls_) * expectedChecksum_);
   }
   uint64_t outputBytes() const { return outputBytes_; }
  private:
@@ -114,7 +115,7 @@ class JoinBenchmark : public facebook::velox::test::VectorTestBase {
   vector_size_t batchSize_;
   uint64_t expectedNulls_;
   uint64_t outputBytes_{0};
-  uint64_t checksum_{0};
+  uint64_t expectedChecksum_;
 };
 }
 
