@@ -307,3 +307,11 @@ if(VELOX_ENABLE_GEO)
     Folly::follybenchmark
   )
 endif()
+
+add_executable(velox_merge_join_nulls_benchmark MergeJoinNullsBenchmark.cpp)
+target_link_libraries(
+  velox_merge_join_nulls_benchmark
+  velox_exec
+  velox_exec_test_lib
+  velox_vector_test_lib
+)
