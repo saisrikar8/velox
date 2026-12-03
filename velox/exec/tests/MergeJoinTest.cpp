@@ -463,16 +463,17 @@ TEST_F(MergeJoinTest, filterMissOnConstantColumn) {
     auto right = makeRowVector(
         {"u0", "u1"}, {makeFlatVector<int64_t>({1}), rightPayload});
     auto planNodeIdGenerator = std::make_shared<core::PlanNodeIdGenerator>();
-    auto plan = PlanBuilder(planNodeIdGenerator)
-                    .values({left})
-                    .mergeJoin(
-                        {"t0"},
-                        {"u0"},
-                        PlanBuilder(planNodeIdGenerator).values({right}).planNode(),
-                        "t1 < u1",
-                        {"t0", "t1", "u1"},
-                        core::JoinType::kLeft)
-                    .planNode();
+    auto plan =
+        PlanBuilder(planNodeIdGenerator)
+            .values({left})
+            .mergeJoin(
+                {"t0"},
+                {"u0"},
+                PlanBuilder(planNodeIdGenerator).values({right}).planNode(),
+                "t1 < u1",
+                {"t0", "t1", "u1"},
+                core::JoinType::kLeft)
+            .planNode();
     AssertQueryBuilder(plan).assertResults(expected);
   };
 
@@ -485,7 +486,9 @@ TEST_F(MergeJoinTest, filterMissOnConstantPayload) {
   const auto test = [&](auto value) {
     using T = decltype(value);
     for (auto joinType :
-         {core::JoinType::kLeft, core::JoinType::kRight, core::JoinType::kFull}) {
+         {core::JoinType::kLeft,
+          core::JoinType::kRight,
+          core::JoinType::kFull}) {
       SCOPED_TRACE(fmt::format("join type {}", static_cast<int>(joinType)));
       auto leftPayload = makeConstant<T>(value, 3);
       auto rightPayload = makeConstant<T>(value, 3);
