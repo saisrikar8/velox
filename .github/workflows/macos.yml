@@ -76,8 +76,7 @@ jobs:
     # Anything other than an explicit 'targeted' builds everything, so a
     # skipped or failed plan cannot quietly build nothing.
     if: >-
-      always() && needs.plan.result != 'cancelled' &&
-      !github.event.repository.fork
+      always() && needs.plan.result != 'cancelled'
     name: macos-15-${{ matrix.type }}
     strategy:
       fail-fast: false
@@ -87,7 +86,7 @@ jobs:
         # schedule and by pushes to main. macOS runners are the most expensive
         # in the fleet, and a release failure that a debug build does not also
         # catch is rare.
-        type: ${{ (github.event_name == 'pull_request' && fromJSON('["debug"]')) || fromJSON('["debug", "release"]') }}
+        type: [release]
     runs-on: macos-15
     env:
       CCACHE_DIR: ${{ github.workspace }}/ccache
@@ -100,12 +99,16 @@ jobs:
           persist-credentials: false
 
       - name: Cache ccache
+        if: false # Fork validation does not use the upstream cache service.
         continue-on-error: true
         timeout-minutes: 30
         uses: apache/infrastructure-actions/stash/restore@3354c1565d4b0e335b78a76aedd82153a9e144d4
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-macos-1-macos-15-${{ matrix.type }}
+
+      - name: Ensure conflicting Homebrew fmt is installed
+        run: brew install fmt
 
       - name: Install Dependencies
         env:
@@ -197,7 +200,8 @@ jobs:
             --target velox "${matched[@]}"
           ccache -s
 
-      - uses: apache/infrastructure-actions/stash/save@bd72894b857767d42834c186c90767d5c86624bb
+      - if: false # Fork validation does not write to the upstream cache service.
+        uses: apache/infrastructure-actions/stash/save@bd72894b857767d42834c186c90767d5c86624bb
         continue-on-error: true
         timeout-minutes: 20
         with:
